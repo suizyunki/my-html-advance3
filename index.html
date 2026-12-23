@@ -1,1179 +1,201 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>LEVEL ZERO : TILT CURLING</title>
-    <style>
-        :root {
-            --color-zero: #10b981;
-            --color-tilt: #ef4444;
-            --p1-color: #38bdf8;
-            --p2-color: #fb923c;
-            --bg-color: #000000;
-        }
-
-        * {
-            box-sizing: border-box;
-            user-select: none;
-            -webkit-user-select: none;
-            margin: 0; padding: 0;
-        }
-
-        body, html {
-            width: 100%; height: 100%;
-            overflow: hidden;
-            background-color: var(--bg-color);
-            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-            color: #ffffff;
-            touch-action: none;
-            -webkit-text-size-adjust: 100%;
-        }
-
-        /* 傾き背景膜（傾きが大きいと赤くフェード、水平0°は落ち着いた緑） */
-        #level-bg-tint {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            pointer-events: none; opacity: 0;
-            transition: opacity 0.25s ease, background-color 0.25s ease;
-            z-index: 1;
-        }
-
-        .grid-bg {
-            position: absolute; top: -50%; left: -50%; width: 200%; height: 200%;
-            background-image: 
-                linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-            background-size: 32px 32px;
-            pointer-events: none; z-index: 2;
-        }
-
-        #game-canvas {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 3;
-        }
-
-        #confetti-canvas {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            pointer-events: none; z-index: 150; display: none;
-        }
-
-        /* ====================
-           スコアボード表（画面最奥・スリム化配置）
-        ==================== */
-        #scoreboard-container {
-            position: absolute; top: 8px; left: 50%;
-            transform: translateX(-50%);
-            width: 94%; max-width: 400px;
-            background: rgba(15, 15, 18, 0.72);
-            backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            border-radius: 12px; padding: 6px 12px;
-            z-index: 20; pointer-events: none;
-            box-shadow: 0 4px 18px rgba(0,0,0,0.5);
-        }
-
-        .score-table {
-            width: 100%; border-collapse: collapse; font-size: 0.75rem; text-align: center;
-        }
-        .score-table th {
-            color: #94a3b8; font-weight: 500; padding: 1px 3px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        }
-        .score-table td { padding: 3px; font-weight: 700; }
-        .p1-row { color: var(--p1-color); }
-        .p2-row { color: var(--p2-color); }
-        .active-round-col { background: rgba(255, 255, 255, 0.1); border-radius: 4px; }
-
-        .stones-left-dots {
-            display: inline-flex; gap: 4px; vertical-align: middle; margin-left: 4px;
-        }
-        .stone-dot {
-            width: 6px; height: 6px; border-radius: 50%;
-            background: rgba(255,255,255,0.2); border: 1px solid currentColor;
-        }
-        .stone-dot.charged { background: currentColor; }
-
-        /* 水準器 HUD（画面下部） */
-        #spirit-hud {
-            position: absolute; bottom: 18px; left: 50%;
-            transform: translateX(-50%);
-            width: 130px; height: 130px;
-            pointer-events: none; z-index: 10;
-            display: flex; justify-content: center; align-items: center;
-        }
-
-        .hud-outer-ring {
-            position: absolute; width: 124px; height: 124px;
-            border: 1.5px solid rgba(255, 255, 255, 0.55);
-            border-radius: 50%; transition: border-color 0.2s, box-shadow 0.2s;
-        }
-
-        .hud-bubble {
-            position: absolute; width: 100px; height: 100px;
-            border: 1.5px solid rgba(255, 255, 255, 0.85);
-            border-radius: 50%; display: flex; justify-content: center; align-items: center;
-            background: rgba(255, 255, 255, 0.05);
-            backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
-            transition: border-color 0.2s, background-color 0.2s;
-        }
-
-        #angle-display {
-            font-size: 1.9rem; font-weight: 200; letter-spacing: -1px; color: #ffffff;
-        }
-
-        .hud-zero .hud-outer-ring {
-            border-color: #ffffff; box-shadow: 0 0 20px rgba(16, 185, 129, 0.7);
-        }
-        .hud-zero .hud-bubble {
-            border-color: #ffffff; background: rgba(16, 185, 129, 0.28);
-        }
-
-        /* ショット準備 HUD */
-        #shot-guide-hud {
-            position: absolute; bottom: 165px; left: 50%;
-            transform: translateX(-50%);
-            display: flex; flex-direction: column; align-items: center; gap: 6px;
-            z-index: 15; pointer-events: none;
-            opacity: 0; transition: opacity 0.2s;
-        }
-
-        #multiplier-bar {
-            display: flex; gap: 5px;
-            background: rgba(0,0,0,0.7);
-            border: 1px solid rgba(255,255,255,0.18);
-            padding: 4px 8px; border-radius: 16px;
-        }
-        .mult-badge {
-            font-size: 0.72rem; font-weight: 700; padding: 3px 6px; border-radius: 10px;
-            opacity: 0.25; border: 1px solid transparent; transition: transform 0.05s;
-        }
-        .mult-badge.active { opacity: 1; transform: scale(1.18); }
-        .mult-white { color: #fff; border-color: #fff; }
-        .mult-black { color: #94a3b8; border-color: #64748b; }
-        .mult-red { color: #ef4444; border-color: #ef4444; }
-        .mult-green { color: #10b981; border-color: #10b981; }
-        .mult-gold { color: #facc15; border-color: #facc15; }
-
-        #tilt-pitch-guide {
-            font-size: 0.8rem; font-weight: 700; letter-spacing: 0.5px;
-            background: rgba(0,0,0,0.65); padding: 4px 12px; border-radius: 12px;
-        }
-
-        #tap-prompt {
-            font-size: 0.72rem; color: #38bdf8; letter-spacing: 1.5px;
-            animation: pulseText 1.2s infinite ease-in-out;
-        }
-        @keyframes pulseText {
-            0%, 100% { opacity: 0.5; transform: scale(0.97); }
-            50% { opacity: 1; transform: scale(1.03); }
-        }
-
-        #action-msg {
-            position: absolute; top: 46%; left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 1.6rem; font-weight: 800; letter-spacing: 2px;
-            text-shadow: 0 4px 25px rgba(0,0,0,0.9);
-            text-align: center; pointer-events: none; z-index: 50;
-            opacity: 0; transition: opacity 0.3s, transform 0.3s;
-        }
-
-        /* モーダル */
-        .modal-screen {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(0, 0, 0, 0.93);
-            backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-            display: flex; flex-direction: column; justify-content: flex-start; align-items: center;
-            z-index: 100; padding: 18px 16px; text-align: center;
-            overflow-y: auto; -webkit-overflow-scrolling: touch;
-        }
-        .modal-title {
-            font-size: 1.8rem; font-weight: 800; letter-spacing: 3px; margin-bottom: 2px;
-            background: linear-gradient(180deg, #ffffff 0%, #94a3b8 100%);
-            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-        }
-        .styled-btn {
-            padding: 13px 44px; background: #ffffff; color: #000000;
-            border: none; border-radius: 40px; font-size: 1.02rem; font-weight: 700;
-            cursor: pointer; box-shadow: 0 4px 25px rgba(255,255,255,0.25);
-            transition: transform 0.1s; margin-top: 10px; margin-bottom: 25px;
-        }
-        .styled-btn:active { transform: scale(0.95); }
-
-        /* 1ページ目：説明映像スクリーン */
-        #demo-video-box {
-            width: 100%; max-width: 320px; height: 155px;
-            background: #080808; border: 1.5px solid rgba(255, 255, 255, 0.2);
-            border-radius: 14px; position: relative; overflow: hidden;
-            margin: 10px 0 12px; box-shadow: 0 8px 25px rgba(0,0,0,0.7);
-        }
-        #demo-canvas {
-            width: 100%; height: 100%; display: block;
-        }
-        #demo-caption {
-            position: absolute; bottom: 0; left: 0; width: 100%;
-            background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(6px);
-            padding: 6px 10px; font-size: 0.72rem; font-weight: 600; color: #38bdf8;
-            text-align: center; border-top: 1px solid rgba(255,255,255,0.1);
-            line-height: 1.35;
-        }
-        .video-rec-tag {
-            position: absolute; top: 8px; left: 10px;
-            display: flex; align-items: center; gap: 5px;
-            font-size: 0.65rem; font-weight: 800; color: #ef4444; letter-spacing: 1px;
-        }
-        .rec-dot {
-            width: 6px; height: 6px; border-radius: 50%; background: #ef4444;
-            animation: blinkDot 1s infinite;
-        }
-        @keyframes blinkDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
-
-        /* 詳細ルールカード */
-        .rule-scroll-view {
-            width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 9px; margin-bottom: 10px;
-        }
-        .rule-visual-card {
-            background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
-            border-radius: 12px; padding: 10px 14px; text-align: left;
-            display: flex; gap: 12px; align-items: flex-start;
-        }
-        .card-icon {
-            font-size: 1.4rem; flex-shrink: 0; width: 30px; text-align: center; margin-top: 2px;
-        }
-        .card-content h4 { font-size: 0.83rem; color: #ffffff; margin-bottom: 3px; font-weight: 700; }
-        .card-content p { font-size: 0.72rem; color: #cbd5e1; line-height: 1.45; }
-
-        #celebration-badge {
-            font-size: 3.5rem; margin-top: 40px; margin-bottom: 8px;
-            animation: bounceTrophy 1s infinite alternate cubic-bezier(0.175, 0.885, 0.32, 1.275);
-        }
-        @keyframes bounceTrophy {
-            0% { transform: translateY(0) scale(0.95); }
-            100% { transform: translateY(-10px) scale(1.1); }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>水準器</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font-family:-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+body{display:flex;flex-direction:column}
+main{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+nav{display:flex;justify-content:space-around;background:#000;border-top:1px solid #222;padding:8px 0 calc(6px + env(safe-area-inset-bottom));font-size:10px;text-align:center;color:#777}
+nav svg{display:block;margin:0 auto 4px;width:30px;height:22px;fill:currentColor}
+nav .on{color:#fff}
+@media(orientation:landscape){body{flex-direction:row}nav{flex-direction:column;border:0;padding:0 8px;padding-right:calc(8px + env(safe-area-inset-right))}}
+#start{position:absolute;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
+button{font:inherit;font-size:18px;padding:14px 34px;border:0;border-radius:30px;background:#fff;color:#000}
+</style>
 </head>
 <body>
-    <div id="level-bg-tint"></div>
-    <div class="grid-bg"></div>
-    <canvas id="game-canvas"></canvas>
-    <canvas id="confetti-canvas"></canvas>
-
-    <!-- カーリング スコアボード表（画面最奥） -->
-    <div id="scoreboard-container">
-        <table class="score-table">
-            <thead>
-                <tr>
-                    <th style="text-align: left; width: 38%;">TEAM</th>
-                    <th id="th-r1">R1</th>
-                    <th id="th-r2">R2</th>
-                    <th id="th-r3">R3</th>
-                    <th style="color: #fff;">TOTAL</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr class="p1-row">
-                    <td style="text-align: left;">
-                        P1 BLUE <div class="stones-left-dots" id="p1-stones-dots"></div>
-                    </td>
-                    <td id="p1-r1">-</td>
-                    <td id="p1-r2">-</td>
-                    <td id="p1-r3">-</td>
-                    <td id="p1-total" style="font-size: 0.92rem;">0</td>
-                </tr>
-                <tr class="p2-row">
-                    <td style="text-align: left;">
-                        P2 ORANGE <div class="stones-left-dots" id="p2-stones-dots"></div>
-                    </td>
-                    <td id="p2-r1">-</td>
-                    <td id="p2-r2">-</td>
-                    <td id="p2-r3">-</td>
-                    <td id="p2-total" style="font-size: 0.92rem;">0</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
-
-    <!-- 水準器 HUD -->
-    <div id="spirit-hud">
-        <div class="hud-outer-ring"></div>
-        <div class="hud-bubble" id="hud-bubble">
-            <div id="angle-display">0°</div>
-        </div>
-    </div>
-
-    <!-- ショットガイド HUD -->
-    <div id="shot-guide-hud">
-        <div id="multiplier-bar">
-            <div class="mult-badge mult-white" id="mb-white">5x</div>
-            <div class="mult-badge mult-black" id="mb-black">10x</div>
-            <div class="mult-badge mult-red" id="mb-red">15x</div>
-            <div class="mult-badge mult-green" id="mb-green">30x</div>
-            <div class="mult-badge mult-gold" id="mb-gold">50x</div>
-        </div>
-        <div id="tilt-pitch-guide">📱 ニュートラル (標準速度)</div>
-        <div id="tap-prompt">TAP SCREEN TO SHOT</div>
-    </div>
-
-    <div id="action-msg"></div>
-
-    <!-- 1. 詳細ルール説明画面（実写風映像付き） -->
-    <div id="start-modal" class="modal-screen">
-        <div class="modal-title">LEVEL ZERO</div>
-        <div style="font-size: 0.75rem; letter-spacing: 4px; color: #38bdf8; font-weight: 700;">TILT CURLING</div>
-
-        <div id="demo-video-box">
-            <div class="video-rec-tag"><div class="rec-dot"></div>HOW TO PLAY</div>
-            <canvas id="demo-canvas" width="320" height="155"></canvas>
-            <div id="demo-caption">1. タップで発射！そのまま放置で自然と中心に止まります</div>
-        </div>
-
-        <div class="rule-scroll-view">
-            <!-- カード1: 発射操作 -->
-            <div class="rule-visual-card">
-                <div class="card-icon">🎯</div>
-                <div class="card-content">
-                    <h4>【発射】タップで打ち出し & 放置で中心へ</h4>
-                    <p>画面をタップすると発射します。標準のまま何もしなければ、<b>スーッと進んで得点の高い中心円（10点エリア）付近で自然に止まります</b>。</p>
-                </div>
-            </div>
-
-            <!-- カード2: スイープとスピード持続 -->
-            <div class="rule-visual-card">
-                <div class="card-icon">📱</div>
-                <div class="card-content">
-                    <h4>【滑走】スマホを傾けるとスピードが持続！</h4>
-                    <p><b>角度が大きいと減速が緩やかになり、スピードが長く持続</b>して遠くまで伸びます。水平（0°付近）に戻すと自然な摩擦で緩やかに止まります。</p>
-                </div>
-            </div>
-
-            <!-- カード3: スコア構造 & 高得点石 -->
-            <div class="rule-visual-card">
-                <div class="card-icon">⚡</div>
-                <div class="card-content">
-                    <h4>【得点】中心に近いほど高得点 × レア倍率</h4>
-                    <p>ハウスの得点（10・5・3・1点）に発射時の倍率が掛かります。高速スロットで<b>緑(30x)</b>や<b>金(50x)</b>を止めれば一撃大逆転！</p>
-                </div>
-            </div>
-        </div>
-
-        <button class="styled-btn" onclick="initSensorAndStart()">GAME START</button>
-    </div>
-
-    <!-- 2. プレイヤー交代画面 -->
-    <div id="turn-modal" class="modal-screen" style="display: none; justify-content: center;">
-        <div id="turn-player-tag" style="font-size: 1.1rem; font-weight: 800; margin-bottom: 8px;">PLAYER 1'S TURN</div>
-        <div class="modal-title" id="turn-title">ROUND 1</div>
-        <p style="font-size: 0.85rem; color: #94a3b8; margin: 12px 0 24px; line-height: 1.5; max-width: 300px;">
-            スマホを相手に渡してください。<br>相手の石を弾き出して高得点エリアを奪取しよう！
-        </p>
-        <button class="styled-btn" onclick="startTurnAim()">READY</button>
-    </div>
-
-    <!-- 3. 祝福・リザルト画面 -->
-    <div id="result-modal" class="modal-screen" style="display: none; justify-content: center;">
-        <div id="celebration-badge">🏆</div>
-        <div style="font-size: 0.8rem; letter-spacing: 3px; color: #facc15; font-weight: 800; margin-bottom: 6px;">VICTORY!</div>
-        <div class="modal-title" id="winner-text" style="font-size: 2.2rem; margin-bottom: 12px;">PLAYER 1 WINS</div>
-        <div id="final-stats" style="font-size: 1.05rem; color: #fff; margin-bottom: 25px; line-height: 1.6;"></div>
-        <button class="styled-btn" onclick="restartMatch()">PLAY AGAIN</button>
-    </div>
-
-    <script>
-        /* ==========================================================
-           定数・状態管理
-        ========================================================== */
-        const STATES = { TITLE: 0, READY_PASS: 1, AIMING: 2, SWEEPING: 3, TURN_RESULT: 4, MATCH_RESULT: 5 };
-        let gameState = STATES.TITLE;
-
-        const TOTAL_ROUNDS = 3;
-        const STONES_PER_PLAYER = 2; // 各ラウンド2球 (計4球)
-        
-        let currentRound = 1;
-        let currentPlayer = 1;
-        let currentStoneInRound = 0;
-
-        let p1RoundScores = [0, 0, 0];
-        let p2RoundScores = [0, 0, 0];
-
-        // 激レア（30x, 50x）は一瞬で通過する高速目押し
-        const RARITIES = [
-            { name: 'white', mult: 5,  color: '#ffffff', stroke: '#ffffff', label: '5x',  durationFrames: 24 },
-            { name: 'black', mult: 10, color: '#1e293b', stroke: '#94a3b8', label: '10x', durationFrames: 20 },
-            { name: 'red',   mult: 15, color: '#ef4444', stroke: '#ffffff', label: '15x', durationFrames: 15 },
-            { name: 'green', mult: 30, color: '#10b981', stroke: '#ffffff', label: '30x', durationFrames: 4  },
-            { name: 'gold',  mult: 50, color: '#eab308', stroke: '#fef08a', label: '50x', durationFrames: 2  }
-        ];
-        let rouletteIdx = 0;
-        let rouletteFrameCounter = 0;
-
-        let pitch = 0;
-        let roll = 0;
-        let displayAngle = 0;
-
-        const canvas = document.getElementById('game-canvas');
-        const ctx = canvas.getContext('2d');
-        let width = 0, height = 0;
-        let houseX = 0, houseY = 0;
-        let houseRings = [];
-
-        let stonesOnIce = [];
-        let activeStone = null;
-
-        /* ==========================================================
-           ストーン クラス
-           （放置で中心へ自然停止 ＆ 傾きでスピード持続）
-        ========================================================== */
-        class Stone {
-            constructor(x, y, player, rarity) {
-                this.x = x;
-                this.y = y;
-                this.vx = 0;
-                this.vy = 0;
-                this.radius = 22;
-                this.mass = 2.4;
-                this.player = player;
-                this.rarity = rarity;
-                this.stopped = false;
-                this.trail = [];
-                this.lifeTime = 0;
-            }
-
-            update() {
-                if (this.stopped) return;
-
-                this.lifeTime++;
-                this.trail.push({ x: this.x, y: this.y });
-                if (this.trail.length > 8) this.trail.shift();
-
-                const currentSpeed = Math.hypot(this.vx, this.vy);
-
-                /*
-                   改善された自然物理モデル：
-                   1. 基本摩擦（frictionBase = 0.978）
-                      時間が経つにつれて徐々に減速し、「スーッと緩やかに止まる」。
-                   2. 傾きによるスピード持続（スイープ挙動）
-                      角度（displayAngle）が大きいほど摩擦が低減（最大 0.994 まで）し、
-                      速度の減少が緩やかになってスピードが長く持続する！
-                   3. 角度が小さい（水平に近い）ときは、自然摩擦で緩やかに減速して止まる。
-                */
-                const frictionBase = 0.978;
-                
-                // 角度に応じたスピード持続ボーナス（傾けるほど減速が緩やかになる）
-                const tiltGlideBonus = Math.min(0.016, (displayAngle / 30) * 0.016);
-                let friction = frictionBase + tiltGlideBonus;
-
-                // 傾きによる微小なカーブ旋回・推進
-                if (currentSpeed > 0.5) {
-                    this.vx += roll * 0.0035;
-                    this.vy += pitch * 0.0035; // 上下方向の微調整
-                }
-
-                // 速度が極小になったら自然にピタッと完全静止
-                if (currentSpeed < 0.12) {
-                    friction = 0.8;
-                }
-
-                this.vx *= friction;
-                this.vy *= friction;
-
-                this.x += this.vx;
-                this.y += this.vy;
-
-                // 壁バウンド
-                if (this.x - this.radius < 12) {
-                    this.x = 12 + this.radius;
-                    this.vx *= -0.35;
-                } else if (this.x + this.radius > width - 12) {
-                    this.x = width - 12 - this.radius;
-                    this.vx *= -0.35;
-                }
-
-                if (this.y - this.radius < 15) {
-                    this.y = 15 + this.radius;
-                    this.vy *= -0.35;
-                }
-
-                // 停止判定
-                if (currentSpeed < 0.08) {
-                    this.vx = 0;
-                    this.vy = 0;
-                    this.stopped = true;
-                }
-            }
-
-            draw(ctx) {
-                for (let i = 0; i < this.trail.length; i++) {
-                    const p = this.trail[i];
-                    ctx.beginPath();
-                    ctx.arc(p.x, p.y, this.radius * (i / this.trail.length), 0, Math.PI * 2);
-                    ctx.fillStyle = (displayAngle <= 2) 
-                        ? `rgba(16, 185, 129, ${i / 22})`
-                        : `rgba(255, 255, 255, ${i / 30})`;
-                    ctx.fill();
-                }
-
-                ctx.save();
-                ctx.translate(this.x, this.y);
-
-                // 金色オーラ
-                if (this.rarity.name === 'gold') {
-                    ctx.beginPath();
-                    ctx.arc(0, 0, this.radius + 6, 0, Math.PI * 2);
-                    ctx.fillStyle = 'rgba(234, 179, 8, 0.4)';
-                    ctx.fill();
-                }
-
-                ctx.beginPath();
-                ctx.arc(2, 5, this.radius, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(0,0,0,0.55)';
-                ctx.fill();
-
-                ctx.beginPath();
-                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
-                if (this.rarity.name === 'gold') {
-                    const grad = ctx.createLinearGradient(-this.radius, -this.radius, this.radius, this.radius);
-                    grad.addColorStop(0, '#fef08a');
-                    grad.addColorStop(0.5, '#ca8a04');
-                    grad.addColorStop(1, '#eab308');
-                    ctx.fillStyle = grad;
-                } else {
-                    ctx.fillStyle = this.rarity.color;
-                }
-                ctx.fill();
-
-                // プレイヤー識別リング
-                ctx.beginPath();
-                ctx.arc(0, 0, this.radius - 3.5, 0, Math.PI * 2);
-                ctx.strokeStyle = (this.player === 1) ? 'rgba(56, 189, 248, 0.95)' : 'rgba(251, 146, 60, 0.95)';
-                ctx.lineWidth = 3.5;
-                ctx.stroke();
-
-                // 外周白リング
-                ctx.beginPath();
-                ctx.arc(0, 0, this.radius - 1, 0, Math.PI * 2);
-                ctx.strokeStyle = this.rarity.stroke;
-                ctx.lineWidth = 1.6;
-                ctx.stroke();
-
-                // 中央数字
-                ctx.fillStyle = (this.rarity.name === 'white') ? '#000000' : '#ffffff';
-                ctx.font = '300 13px -apple-system, BlinkMacSystemFont, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(this.rarity.label, 0, 1);
-
-                ctx.restore();
-            }
-        }
-
-        /* ==========================================================
-           リサイズ & レーン設定（スコア表を奥にして円全体を完全に可視化）
-        ========================================================== */
-        function resize() {
-            width = canvas.width = window.innerWidth;
-            height = canvas.height = window.innerHeight;
-            houseX = width / 2;
-            
-            // スコアボード直下に十分な余白を取り、円全体が画面上部に美しく収まる位置に調整
-            houseY = height * 0.29;
-
-            // ハウス（的）同心円：全体がクッキリ見通せるサイズ
-            houseRings = [
-                { r: width * 0.35, pts: 1,  color: 'rgba(59, 130, 246, 0.16)', border: 'rgba(59, 130, 246, 0.45)' },
-                { r: width * 0.23, pts: 3,  color: 'rgba(255, 255, 255, 0.08)', border: 'rgba(255, 255, 255, 0.3)' },
-                { r: width * 0.12, pts: 5,  color: 'rgba(239, 68, 68, 0.22)',   border: 'rgba(239, 68, 68, 0.55)' },
-                { r: width * 0.038, pts: 10, color: 'rgba(255, 255, 255, 0.45)', border: '#ffffff' }
-            ];
-
-            confettiCanvas.width = width;
-            confettiCanvas.height = height;
-        }
-        window.addEventListener('resize', resize);
-
-        /* ==========================================================
-           センサー処理
-        ========================================================== */
-        function initSensorAndStart() {
-            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-                DeviceOrientationEvent.requestPermission()
-                    .then(permission => {
-                        if (permission === 'granted') {
-                            window.addEventListener('deviceorientation', handleOrientation, true);
-                        }
-                        startGame();
-                    })
-                    .catch(() => startGame());
-            } else {
-                window.addEventListener('deviceorientation', handleOrientation, true);
-                startGame();
-            }
-        }
-
-        function handleOrientation(e) {
-            let p = e.beta || 0;
-            let r = e.gamma || 0;
-
-            if (p > 90) p = 180 - p;
-            else if (p < -90) p = -180 - p;
-
-            pitch = p;
-            roll = r;
-        }
-
-        window.addEventListener('keydown', (e) => {
-            if (e.key === 'ArrowLeft') roll = Math.max(-25, roll - 3);
-            if (e.key === 'ArrowRight') roll = Math.min(25, roll + 3);
-            if (e.key === 'ArrowUp') pitch = Math.max(-30, pitch - 5);
-            if (e.key === 'ArrowDown') pitch = Math.min(30, pitch + 5);
-            if (e.key === ' ' && gameState === STATES.AIMING) executeLaunch();
-        });
-
-        /* ==========================================================
-           ゲーム進行
-        ========================================================== */
-        function startGame() {
-            document.getElementById('start-modal').style.display = 'none';
-            currentRound = 1;
-            p1RoundScores = [0, 0, 0];
-            p2RoundScores = [0, 0, 0];
-            updateScoreTable();
-            prepareNextShot(1, 0);
-        }
-
-        function prepareNextShot(player, stoneInRound) {
-            currentPlayer = player;
-            currentStoneInRound = stoneInRound;
-            gameState = STATES.READY_PASS;
-
-            updateStonesDots();
-
-            const modal = document.getElementById('turn-modal');
-            const playerTag = document.getElementById('turn-player-tag');
-            const title = document.getElementById('turn-title');
-            
-            playerTag.innerText = `PLAYER ${player}'S TURN`;
-            playerTag.style.color = (player === 1) ? 'var(--p1-color)' : 'var(--p2-color)';
-            title.innerText = `ROUND ${currentRound} (SHOT ${stoneInRound + 1}/4)`;
-            modal.style.display = 'flex';
-        }
-
-        function startTurnAim() {
-            document.getElementById('turn-modal').style.display = 'none';
-            gameState = STATES.AIMING;
-            document.getElementById('shot-guide-hud').style.opacity = '1';
-        }
-
-        /* ==========================================================
-           ワンタップ発射（放置で中心に届く初速調整）
-        ========================================================== */
-        window.addEventListener('pointerdown', (e) => {
-            if (gameState !== STATES.AIMING) return;
-            executeLaunch();
-        });
-
-        function executeLaunch() {
-            document.getElementById('shot-guide-hud').style.opacity = '0';
-
-            const selectedRarity = RARITIES[rouletteIdx];
-            const startX = width / 2;
-            const startY = height - 90;
-
-            const stone = new Stone(startX, startY, currentPlayer, selectedRarity);
-
-            const angleRad = (-90 + (roll * 0.9)) * (Math.PI / 180);
-
-            // 手前に起こすと少し速く(BOOST)、奥に倒すと少しゆっくり(SLOW)
-            const pitchSpeedMod = 1.0 - (pitch * 0.006);
-            const clampedMod = Math.max(0.88, Math.min(1.12, pitchSpeedMod));
-
-            /*
-               基礎初速の精密計算：
-               自然放置（摩擦 0.978）で、startYからhouseY（中心）までの距離Dを
-               ちょうど進んで自然停止する初速: V0 = D * (1 - 0.978) = D * 0.022
-            */
-            const distanceToHouse = startY - houseY;
-            const perfectBaseSpeed = distanceToHouse * 0.0222;
-            const finalSpeed = perfectBaseSpeed * clampedMod;
-
-            stone.vx = Math.cos(angleRad) * finalSpeed;
-            stone.vy = -finalSpeed; // 的の方向(-Y)へ打ち出し
-
-            stonesOnIce.push(stone);
-            activeStone = stone;
-
-            gameState = STATES.SWEEPING;
-
-            if (clampedMod > 1.03) showActionMsg("BOOST SHOT", 700);
-            else if (clampedMod < 0.97) showActionMsg("SLOW SHOT", 700);
-            else showActionMsg("PERFECT SHOT", 700);
-        }
-
-        function showActionMsg(text, duration = 1300) {
-            const el = document.getElementById('action-msg');
-            el.innerText = text;
-            el.style.opacity = '1';
-            el.style.transform = 'translate(-50%, -50%) scale(1.08)';
-            setTimeout(() => {
-                el.style.opacity = '0';
-                el.style.transform = 'translate(-50%, -50%) scale(0.92)';
-            }, duration);
-        }
-
-        /* ==========================================================
-           スコア管理
-        ========================================================== */
-        function updateStonesDots() {
-            const p1Dots = document.getElementById('p1-stones-dots');
-            const p2Dots = document.getElementById('p2-stones-dots');
-            p1Dots.innerHTML = '';
-            p2Dots.innerHTML = '';
-
-            let p1ShotCount = Math.floor((currentStoneInRound + 1) / 2);
-            let p2ShotCount = Math.floor(currentStoneInRound / 2);
-
-            for (let i = 0; i < STONES_PER_PLAYER; i++) {
-                p1Dots.innerHTML += `<div class="stone-dot ${i >= p1ShotCount ? 'charged' : ''}"></div>`;
-                p2Dots.innerHTML += `<div class="stone-dot ${i >= p2ShotCount ? 'charged' : ''}"></div>`;
-            }
-        }
-
-        function updateScoreTable() {
-            for (let r = 1; r <= 3; r++) {
-                const th = document.getElementById(`th-r${r}`);
-                if (r === currentRound) th.classList.add('active-round-col');
-                else th.classList.remove('active-round-col');
-            }
-
-            document.getElementById('p1-r1').innerText = p1RoundScores[0] || (currentRound > 1 ? '0' : '-');
-            document.getElementById('p1-r2').innerText = p1RoundScores[1] || (currentRound > 2 ? '0' : '-');
-            document.getElementById('p1-r3').innerText = p1RoundScores[2] || '-';
-            
-            document.getElementById('p2-r1').innerText = p2RoundScores[0] || (currentRound > 1 ? '0' : '-');
-            document.getElementById('p2-r2').innerText = p2RoundScores[1] || (currentRound > 2 ? '0' : '-');
-            document.getElementById('p2-r3').innerText = p2RoundScores[2] || '-';
-
-            const p1Tot = p1RoundScores.reduce((a, b) => a + b, 0);
-            const p2Tot = p2RoundScores.reduce((a, b) => a + b, 0);
-            document.getElementById('p1-total').innerText = p1Tot;
-            document.getElementById('p2-total').innerText = p2Tot;
-        }
-
-        function handleCollisions() {
-            for (let i = 0; i < stonesOnIce.length; i++) {
-                for (let j = i + 1; j < stonesOnIce.length; j++) {
-                    const s1 = stonesOnIce[i];
-                    const s2 = stonesOnIce[j];
-                    const dx = s2.x - s1.x;
-                    const dy = s2.y - s1.y;
-                    const dist = Math.hypot(dx, dy);
-
-                    if (dist < s1.radius + s2.radius) {
-                        const nx = dx / dist;
-                        const ny = dy / dist;
-                        const kx = s1.vx - s2.vx;
-                        const ky = s1.vy - s2.vy;
-                        const p = 2 * (nx * kx + ny * ky) / (s1.mass + s2.mass);
-
-                        s1.vx -= p * s2.mass * nx * 0.88;
-                        s1.vy -= p * s2.mass * ny * 0.88;
-                        s2.vx += p * s1.mass * nx * 0.88;
-                        s2.vy += p * s1.mass * ny * 0.88;
-
-                        const overlap = (s1.radius + s2.radius - dist) / 2;
-                        s1.x -= nx * overlap;
-                        s1.y -= ny * overlap;
-                        s2.x += nx * overlap;
-                        s2.y += ny * overlap;
-
-                        s1.stopped = false;
-                        s2.stopped = false;
-
-                        if (navigator.vibrate) navigator.vibrate(20);
-                    }
-                }
-            }
-        }
-
-        function tallyRoundScores() {
-            let p1Gain = 0, p2Gain = 0;
-            stonesOnIce.forEach(s => {
-                const dist = Math.hypot(s.x - houseX, s.y - houseY);
-                let pts = 0;
-                for (let ring of houseRings) {
-                    if (dist <= ring.r + s.radius * 0.5) pts = Math.max(pts, ring.pts);
-                }
-                const score = pts * s.rarity.mult;
-                if (s.player === 1) p1Gain += score;
-                else p2Gain += score;
-            });
-            p1RoundScores[currentRound - 1] = p1Gain;
-            p2RoundScores[currentRound - 1] = p2Gain;
-            updateScoreTable();
-        }
-
-        function endTurn() {
-            gameState = STATES.TURN_RESULT;
-            tallyRoundScores();
-
-            const dist = Math.hypot(activeStone.x - houseX, activeStone.y - houseY);
-            let earned = 0;
-            for (let ring of houseRings) {
-                if (dist <= ring.r + activeStone.radius * 0.5) earned = Math.max(earned, ring.pts);
-            }
-            const pts = earned * activeStone.rarity.mult;
-            showActionMsg(pts > 0 ? `+${pts} PTS!` : "NO SCORE", 1300);
-
-            setTimeout(() => {
-                currentStoneInRound++;
-                if (currentStoneInRound >= STONES_PER_PLAYER * 2) {
-                    if (currentRound < TOTAL_ROUNDS) {
-                        currentRound++;
-                        stonesOnIce = [];
-                        showActionMsg(`ROUND ${currentRound} START!`, 1500);
-                        setTimeout(() => prepareNextShot(1, 0), 1600);
-                    } else {
-                        finishMatch();
-                    }
-                } else {
-                    const nextPlayer = (currentPlayer === 1) ? 2 : 1;
-                    prepareNextShot(nextPlayer, currentStoneInRound);
-                }
-            }, 1600);
-        }
-
-        /* ==========================================================
-           紙吹雪演出
-        ========================================================== */
-        const confettiCanvas = document.getElementById('confetti-canvas');
-        const cCtx = confettiCanvas.getContext('2d');
-        let confettiPieces = [];
-
-        function launchConfetti(colorHex) {
-            confettiCanvas.style.display = 'block';
-            confettiPieces = [];
-            const colors = [colorHex, '#ffffff', '#facc15', '#ec4899', '#10b981'];
-            for (let i = 0; i < 120; i++) {
-                confettiPieces.push({
-                    x: width / 2,
-                    y: height / 2 + 50,
-                    vx: (Math.random() - 0.5) * 16,
-                    vy: (Math.random() - 0.8) * 22,
-                    size: Math.random() * 8 + 4,
-                    color: colors[Math.floor(Math.random() * colors.length)],
-                    rot: Math.random() * 360,
-                    rotSpeed: (Math.random() - 0.5) * 10
-                });
-            }
-        }
-
-        function updateAndDrawConfetti() {
-            if (confettiPieces.length === 0) return;
-            cCtx.clearRect(0, 0, width, height);
-            confettiPieces.forEach(p => {
-                p.x += p.vx;
-                p.y += p.vy;
-                p.vy += 0.45;
-                p.rot += p.rotSpeed;
-                cCtx.save();
-                cCtx.translate(p.x, p.y);
-                cCtx.rotate(p.rot * Math.PI / 180);
-                cCtx.fillStyle = p.color;
-                cCtx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
-                cCtx.restore();
-            });
-            confettiPieces = confettiPieces.filter(p => p.y < height + 50);
-        }
-
-        function finishMatch() {
-            gameState = STATES.MATCH_RESULT;
-            const modal = document.getElementById('result-modal');
-            const winnerText = document.getElementById('winner-text');
-            const stats = document.getElementById('final-stats');
-
-            const p1Total = p1RoundScores.reduce((a, b) => a + b, 0);
-            const p2Total = p2RoundScores.reduce((a, b) => a + b, 0);
-
-            if (p1Total > p2Total) {
-                winnerText.innerText = 'PLAYER 1 WINS!';
-                winnerText.style.color = 'var(--p1-color)';
-                launchConfetti('#38bdf8');
-            } else if (p2Total > p1Total) {
-                winnerText.innerText = 'PLAYER 2 WINS!';
-                winnerText.style.color = 'var(--p2-color)';
-                launchConfetti('#fb923c');
-            } else {
-                winnerText.innerText = 'EXCELLENT DRAW!';
-                winnerText.style.color = '#ffffff';
-                launchConfetti('#ffffff');
-            }
-
-            stats.innerHTML = `
-                <div style="font-size: 1.25rem; font-weight: 800; margin-bottom: 8px;">
-                    <span style="color:var(--p1-color)">P1: ${p1Total} pts</span> &nbsp;VS&nbsp; 
-                    <span style="color:var(--p2-color)">P2: ${p2Total} pts</span>
-                </div>
-                <div style="font-size: 0.85rem; color: #94a3b8;">
-                    R1: ${p1RoundScores[0]}-${p2RoundScores[0]} | 
-                    R2: ${p1RoundScores[1]}-${p2RoundScores[1]} | 
-                    R3: ${p1RoundScores[2]}-${p2RoundScores[2]}
-                </div>
-            `;
-            modal.style.display = 'flex';
-        }
-
-        function restartMatch() {
-            document.getElementById('result-modal').style.display = 'none';
-            confettiCanvas.style.display = 'none';
-            confettiPieces = [];
-            stonesOnIce = [];
-            startGame();
-        }
-
-        /* ==========================================================
-           1ページ目：説明映像シミュレーター（更新版）
-        ========================================================== */
-        const demoCanvas = document.getElementById('demo-canvas');
-        const dCtx = demoCanvas.getContext('2d');
-        const demoCaption = document.getElementById('demo-caption');
-        let demoFrame = 0;
-
-        function updateDemoVideo() {
-            demoFrame++;
-            const t = (demoFrame % 360);
-            dCtx.clearRect(0, 0, 320, 155);
-
-            dCtx.strokeStyle = 'rgba(255,255,255,0.1)';
-            dCtx.strokeRect(10, 0, 300, 155);
-
-            const hX = 160, hY = 38;
-            const rings = [
-                { r: 34, col: 'rgba(59, 130, 246, 0.25)', border: 'rgba(59, 130, 246, 0.5)' },
-                { r: 22, col: 'rgba(255, 255, 255, 0.1)', border: 'rgba(255, 255, 255, 0.4)' },
-                { r: 12, col: 'rgba(239, 68, 68, 0.3)', border: 'rgba(239, 68, 68, 0.7)' },
-                { r: 4,  col: '#ffffff', border: '#fff' }
-            ];
-            rings.forEach(r => {
-                dCtx.beginPath();
-                dCtx.arc(hX, hY, r.r, 0, Math.PI * 2);
-                dCtx.fillStyle = r.col; dCtx.fill();
-                dCtx.strokeStyle = r.border; dCtx.stroke();
-            });
-
-            if (t < 120) {
-                // シーン1: 発射（自然に中心へ）
-                demoCaption.innerText = "【発射】タップで打ち出し！そのまま放置で自然と中心に届きます";
-                const p = t / 120;
-                // 自然にスーッと減速して中心(38)で止まるイージング
-                const stoneY = 135 - (1 - Math.pow(1 - p, 2)) * 97;
-                drawDemoStone(160, stoneY, '#38bdf8', '5x', '#ffffff');
-
-                if (t < 25) {
-                    dCtx.beginPath();
-                    dCtx.arc(160, 135, t * 1.5, 0, Math.PI * 2);
-                    dCtx.strokeStyle = `rgba(56, 189, 248, ${1 - t/25})`;
-                    dCtx.stroke();
-                }
-            } else if (t < 240) {
-                // シーン2: 傾きでスピード持続（ロンググライド）
-                demoCaption.innerText = "【滑走】スマホを傾けるとスピード持続！遠くまで伸びます";
-                const p = (t - 120) / 120;
-                const stoneY = 135 - p * 110; // 減速せずスーッと奥まで伸びる
-
-                // 傾き赤色演出
-                dCtx.fillStyle = 'rgba(239, 68, 68, 0.12)';
-                dCtx.fillRect(0, 0, 320, 155);
-
-                drawDemoStone(160 + Math.sin(p * Math.PI) * 20, stoneY, '#38bdf8', '10x', '#ffffff');
-
-                // 傾きエフェクト矢印
-                dCtx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-                dCtx.font = '10px sans-serif';
-                dCtx.fillText("SPEED BOOST ⏩", 195, stoneY + 4);
-            } else {
-                // シーン3: 高得点ストーン
-                demoCaption.innerText = "【得点】中心に近いほど高得点！金(50x)や緑(30x)の激レア石で大逆転";
-                
-                drawDemoStone(120, 70, '#fb923c', '50x', '#facc15', true);
-                drawDemoStone(200, 70, '#38bdf8', '30x', '#10b981');
-
-                dCtx.fillStyle = '#facc15';
-                dCtx.font = '700 11px sans-serif';
-                dCtx.textAlign = 'center';
-                dCtx.fillText("JACKPOT 50x!!", 120, 105);
-            }
-        }
-
-        function drawDemoStone(x, y, playerCol, label, strokeCol, isGold = false) {
-            dCtx.save();
-            dCtx.translate(x, y);
-
-            if (isGold) {
-                dCtx.beginPath();
-                dCtx.arc(0, 0, 18, 0, Math.PI * 2);
-                dCtx.fillStyle = 'rgba(234, 179, 8, 0.4)';
-                dCtx.fill();
-            }
-
-            dCtx.beginPath();
-            dCtx.arc(0, 0, 14, 0, Math.PI * 2);
-            dCtx.fillStyle = isGold ? '#ca8a04' : '#1e293b';
-            dCtx.fill();
-
-            dCtx.beginPath();
-            dCtx.arc(0, 0, 11, 0, Math.PI * 2);
-            dCtx.strokeStyle = playerCol;
-            dCtx.lineWidth = 2.5;
-            dCtx.stroke();
-
-            dCtx.beginPath();
-            dCtx.arc(0, 0, 13, 0, Math.PI * 2);
-            dCtx.strokeStyle = strokeCol;
-            dCtx.lineWidth = 1.2;
-            dCtx.stroke();
-
-            dCtx.fillStyle = '#ffffff';
-            dCtx.font = '300 9px sans-serif';
-            dCtx.textAlign = 'center';
-            dCtx.textBaseline = 'middle';
-            dCtx.fillText(label, 0, 1);
-
-            dCtx.restore();
-        }
-
-        /* ==========================================================
-           メインゲームループ
-        ========================================================== */
-        let lastZeroStatus = false;
-
-        function loop() {
-            requestAnimationFrame(loop);
-
-            if (document.getElementById('start-modal').style.display !== 'none') {
-                updateDemoVideo();
-            }
-
-            displayAngle = Math.round(Math.hypot(pitch, roll));
-            document.getElementById('angle-display').innerText = `${displayAngle}°`;
-
-            const hudBubble = document.getElementById('hud-bubble');
-            const hudWrap = document.getElementById('spirit-hud');
-            const bgTint = document.getElementById('level-bg-tint');
-
-            const bX = Math.max(-36, Math.min(36, roll * 1.7));
-            const bY = Math.max(-36, Math.min(36, pitch * 1.7));
-            hudBubble.style.transform = `translate(${bX}px, ${bY}px)`;
-
-            const isZero = (displayAngle <= 2);
-            if (isZero) {
-                hudWrap.classList.add('hud-zero');
-                bgTint.style.backgroundColor = 'var(--color-zero)';
-                bgTint.style.opacity = '0.08';
-                if (!lastZeroStatus && navigator.vibrate) navigator.vibrate(15);
-            } else {
-                hudWrap.classList.remove('hud-zero');
-                const tiltAlpha = Math.min(0.22, (displayAngle / 35) * 0.22);
-                bgTint.style.backgroundColor = 'var(--color-tilt)';
-                bgTint.style.opacity = tiltAlpha.toString();
-            }
-            lastZeroStatus = isZero;
-
-            // 発射ガイドHUD
-            if (gameState === STATES.AIMING) {
-                const pGuide = document.getElementById('tilt-pitch-guide');
-                if (pitch < -8) {
-                    pGuide.innerText = `📱 手前傾: BOOST (強め)`;
-                    pGuide.style.color = '#38bdf8';
-                } else if (pitch > 8) {
-                    pGuide.innerText = `📱 奥傾: SLOW (弱め)`;
-                    pGuide.style.color = '#94a3b8';
-                } else {
-                    pGuide.innerText = `📱 ニュートラル (中心に届く標準速度)`;
-                    pGuide.style.color = '#10b981';
-                }
-
-                rouletteFrameCounter++;
-                const curRarity = RARITIES[rouletteIdx];
-                if (rouletteFrameCounter >= curRarity.durationFrames) {
-                    rouletteFrameCounter = 0;
-                    rouletteIdx = (rouletteIdx + 1) % RARITIES.length;
-                    RARITIES.forEach((r, idx) => {
-                        const el = document.getElementById(`mb-${r.name}`);
-                        if (idx === rouletteIdx) el.classList.add('active');
-                        else el.classList.remove('active');
-                    });
-                }
-            }
-
-            if (gameState === STATES.SWEEPING) {
-                let allStopped = true;
-                stonesOnIce.forEach(s => {
-                    s.update();
-                    if (!s.stopped) allStopped = false;
-                });
-                handleCollisions();
-                if (allStopped) endTurn();
-            }
-
-            updateAndDrawConfetti();
-
-            ctx.clearRect(0, 0, width, height);
-
-            // レーン境界線
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(14, 0); ctx.lineTo(14, height);
-            ctx.moveTo(width - 14, 0); ctx.lineTo(width - 14, height);
-            ctx.stroke();
-
-            // ハウス（的）同心円描画（全体が遮られず見渡せる）
-            for (let ring of houseRings) {
-                ctx.beginPath();
-                ctx.arc(houseX, houseY, ring.r, 0, Math.PI * 2);
-                ctx.fillStyle = ring.color;
-                ctx.fill();
-                ctx.strokeStyle = ring.border;
-                ctx.lineWidth = 1.5;
-                ctx.stroke();
-            }
-
-            // 十字ライン
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(houseX, houseY - houseRings[0].r); ctx.lineTo(houseX, height * 0.52);
-            ctx.moveTo(houseX - houseRings[0].r, houseY); ctx.lineTo(houseX + houseRings[0].r, houseY);
-            ctx.stroke();
-
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-            ctx.font = '10px -apple-system, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText("10 PT", houseX, houseY + 3);
-
-            if (gameState === STATES.AIMING) {
-                const startX = width / 2;
-                const startY = height - 90;
-                const angleRad = (-90 + (roll * 0.9)) * (Math.PI / 180);
-                const guideLen = 130;
-
-                ctx.strokeStyle = (currentPlayer === 1) ? 'rgba(56, 189, 248, 0.85)' : 'rgba(251, 146, 60, 0.85)';
-                ctx.lineWidth = 2;
-                ctx.setLineDash([5, 5]);
-                ctx.beginPath();
-                ctx.moveTo(startX, startY);
-                ctx.lineTo(startX + Math.cos(angleRad) * guideLen, startY + Math.sin(angleRad) * guideLen);
-                ctx.stroke();
-                ctx.setLineDash([]);
-
-                ctx.beginPath();
-                ctx.arc(startX, startY, 24, 0, Math.PI * 2);
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-                ctx.stroke();
-            }
-
-            stonesOnIce.forEach(s => s.draw(ctx));
-        }
-
-        resize();
-        requestAnimationFrame(loop);
-    </script>
+<main>
+  <canvas id="c"></canvas>
+  <div id="start">
+    <button id="go">計測を開始</button>
+    <div id="msg">画面の向きはロックして使ってください</div>
+  </div>
+</main>
+<nav>
+  <div><svg viewBox="0 0 30 22"><path d="M1 6h28v10H1zM5 6v6h1V6zm5 0v4h1V6zm5 0v6h1V6zm5 0v4h1V6zm5 0v6h1V6z" fill-rule="evenodd"/></svg>計測</div>
+  <div class="on"><svg viewBox="0 0 30 22"><path d="M1 5h9v12H1zM11 5h1a3 3 0 0 0 6 0h1v12h-8zM20 5h9v12h-9z"/></svg>水準器</div>
+</nav>
+<script>
+'use strict';
+const GREEN='#65c466', RED='#ea4d3d'; // 基準との差=赤、0°=緑
+const cv=document.getElementById('c'), g=cv.getContext('2d');
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const D=180/Math.PI;
+let W=0,H=0,u=null,raw=null,last=0,flat=false,ref=null,shown=0,history=[],m=0,zeroT=0,textRot=0;
+
+function resize(){const r=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*r;cv.height=H*r;g.setTransform(r,0,0,r,0,0)}
+addEventListener('resize',resize);resize();
+addEventListener('orientationchange',()=>{ref=null;setTimeout(resize,300)});
+
+// 重力の向きから「画面内の上方向」を直接求める（縦持ちでも値が暴れない）
+function onMotion(e){
+  const a=e.accelerationIncludingGravity;
+  if(!a||a.x===null)return;
+  let x=a.x,y=a.y,z=a.z;
+  if(isIOS){x=-x;y=-y;z=-z}
+  const o=((screen.orientation?screen.orientation.angle:window.orientation||0)+360)%360;
+  if(o===90)[x,y]=[-y,x];else if(o===270)[x,y]=[y,-x];else if(o===180)[x,y]=[-x,-y];
+  const n=Math.hypot(x,y,z);
+  if(n>1)raw=[x/n,y/n,z/n];
+}
+
+// 静止中は強く、動かしたときは弱く平滑化する
+function filter(t){
+  const dt=Math.min((t-last)/1000,.05);last=t;
+  if(!raw)return;
+  if(!u)u=raw.slice();
+  const diff=Math.hypot(raw[0]-u[0],raw[1]-u[1],raw[2]-u[2])*D;
+  const tau=Math.max(.06,.34/(1+(diff/1.6)**2));
+  const k=1-Math.exp(-dt/tau);
+  u=u.map((v,i)=>v+(raw[i]-v)*k);
+  const n=Math.hypot(...u);u=u.map(v=>v/n);
+  history.push([t,u.slice()]);
+  while(history[0][0]<t-500)history.shift();
+}
+
+const wrap=a=>((a+540)%360)-180;
+const roll=v=>Math.atan2(v[0],v[1])*D;
+const tilt=v=>[Math.asin(Math.max(-1,Math.min(1,v[0])))*D,Math.asin(Math.max(-1,Math.min(1,v[1])))*D];
+// 表示の整数は0.65°以上離れるまで変えない（ちらつき防止）
+const steady=v=>{if(Math.abs(wrap(v-shown))>.65)shown=Math.round(v);return shown};
+
+function label(text,rot,color){
+  g.save();g.translate(W/2,H/2);g.rotate(rot/D);
+  g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';
+  g.font=`200 ${Math.min(W,H)*.19}px -apple-system,"Helvetica Neue",sans-serif`;
+  const w=g.measureText(text).width;
+  g.fillText(text,0,0);g.textAlign='left';g.fillText('°',w/2,0);
+  g.restore();
+}
+// 傾き phi の水平線より上側。d は前後の傾きによる線のずれ
+function half(phi,d){
+  const R=Math.hypot(W,H)*2,c=Math.cos(phi/D),s=Math.sin(phi/D),p=new Path2D();
+  const P=(x,y)=>[W/2+x*c-y*s,H/2+x*s+y*c];
+  p.moveTo(...P(-R,-d));p.lineTo(...P(R,-d));p.lineTo(...P(R,-R));p.lineTo(...P(-R,-R));p.closePath();
+  return p;
+}
+const lift=v=>v[2]*Math.max(W,H)*1.2;
+const fill=c=>{g.fillStyle=c;g.fillRect(0,0,W,H)};
+const clipped=(paths,fn)=>{g.save();paths.forEach(p=>g.clip(p));fn();g.restore()};
+// 黒または赤から緑へなめらかに変える
+function mix(a,b){
+  const n=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),x=n(a),y=n(b);
+  return `rgb(${x.map((v,i)=>Math.round(v+(y[i]-v)*m))})`;
+}
+// 0°が少し続いたら緑へ
+function level(zero,t,dt){
+  if(!zero)zeroT=t;
+  const on=zero&&t-zeroT>150;
+  m=Math.max(0,Math.min(1,m+(on?dt:-dt)/250));
+}
+
+function drawUpright(t,dt){
+  const phi=roll(u);
+  let val,snap;
+  const own=ref&&!ref.flat;
+  if(own){val=steady(wrap(ref.roll-phi));snap=ref.roll-val}
+  else{const near=Math.round(phi/90)*90;val=steady(near-phi);snap=near-val}
+  level(val===0,t,dt);
+  const line=val===0?snap:phi, B=half(line,lift(u));
+  let white=mix(ref?RED:'#000000',GREEN);
+  if(own){
+    // 重なる所=白、片方だけ=赤(0°で緑)、どちらでもない所=黒
+    const A=half(ref.roll,ref.lift), diff=mix(RED,GREEN);
+    fill('#000');
+    clipped([A],()=>fill(diff));
+    clipped([B],()=>fill(diff));
+    clipped([A,B],()=>fill('#fff'));
+    label(val,line,'#fff');
+    clipped([A,B],()=>label(val,line,white));
+  }else{
+    fill(white);
+    clipped([B],()=>fill('#fff'));
+    label(val,line,'#fff');
+    clipped([B],()=>label(val,line,white));
+  }
+  // 横持ちのときの左右の短い線
+  const along=H>W?Math.abs(Math.sin(line/D)):Math.abs(Math.cos(line/D));
+  if(along>.75){
+    const S=Math.min(W,H);
+    g.save();g.translate(W/2,H/2);g.rotate(line/D);
+    const bars=c=>{g.fillStyle=c;g.fillRect(-S*.5,-1.5,S*.11,3);g.fillRect(S*.39,-1.5,S*.11,3)};
+    g.restore();
+    const draw=c=>{g.save();g.translate(W/2,H/2);g.rotate(line/D);bars(c);g.restore()};
+    draw('#fff');
+    clipped(own?[half(ref.roll,ref.lift),B]:[B],()=>draw(white));
+  }
+}
+
+function drawFlat(t,dt){
+  const a=tilt(u), dx=a[0]-(ref?ref.tilt[0]:0), dy=a[1]-(ref?ref.tilt[1]:0);
+  const mag=Math.hypot(dx,dy), val=Math.abs(steady(mag));
+  level(val===0,t,dt);
+  const S=Math.min(W,H), r=S*.265, k=val===0?0:S*.0188;
+  const ox=dx*k, oy=-dy*k, cx=W/2, cy=H/2;
+  const bg=mix(ref?RED:'#000000',GREEN);
+  fill(bg);
+  const p=new Path2D();
+  p.arc(cx+ox,cy+oy,r,0,7);p.moveTo(cx-ox+r,cy-oy);p.arc(cx-ox,cy-oy,r,0,7);
+  g.fillStyle='#fff';g.fill(p,'evenodd');
+  g.strokeStyle='#fff';g.lineWidth=2;
+  g.beginPath();g.arc(cx+ox,cy+oy,r,0,7);g.stroke();
+  // 数字は円のずれる向きに合わせて回す
+  if(mag>1){textRot=Math.atan2(ox,-oy)*D;if(textRot>90)textRot-=180;if(textRot<=-90)textRot+=180}
+  label(val?-val:0,textRot,'#fff');
+  g.save();g.clip(p,'evenodd');label(val?-val:0,textRot,bg);g.restore();
+}
+
+function frame(t){
+  const dt=Math.min(t-last,50);
+  filter(t);
+  if(u){
+    // 平置きから約65°起こすまでは2つの円
+    const z=Math.abs(u[2]),was=flat;flat=flat?z>.42:z>.55;if(was!==flat){shown=0;m=0}
+    flat?drawFlat(t,dt):drawUpright(t,dt);
+  }
+  requestAnimationFrame(frame);
+}
+
+// タップ：基準を固定／解除。指で触れる揺れを避けるため、少し前の姿勢を使う
+cv.addEventListener('pointerdown',()=>{
+  if(!u)return;
+  if(ref){ref=null;shown=0;return}
+  const t=performance.now()-120;
+  const v=(history.filter(h=>h[0]<=t).pop()||[0,u])[1];
+  ref={roll:roll(v),tilt:tilt(v),lift:lift(v),flat};shown=0;
+});
+
+document.getElementById('go').onclick=async()=>{
+  const msg=document.getElementById('msg');
+  try{
+    if(window.DeviceMotionEvent&&DeviceMotionEvent.requestPermission&&await DeviceMotionEvent.requestPermission()!=='granted'){
+      msg.textContent='センサーが許可されていません。ページを開き直して「許可」を選んでください';return;
+    }
+  }catch(e){msg.textContent='センサーを使えません。https のページをSafariで開いてください';return}
+  addEventListener('devicemotion',onMotion);
+  navigator.wakeLock?.request('screen').catch(()=>{});
+  setTimeout(()=>{
+    if(raw)document.getElementById('start').style.display='none';
+    else msg.textContent='センサーの値が届きません。スマートフォンで開いてください';
+  },600);
+};
+requestAnimationFrame(frame);
+</script>
 </body>
 </html>
