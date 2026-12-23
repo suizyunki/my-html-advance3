@@ -1,201 +1,212 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>水準器</title>
-<style>
-html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font-family:-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
-body{display:flex;flex-direction:column}
-main{flex:1;position:relative;min-height:0}
-canvas{position:absolute;inset:0;width:100%;height:100%}
-nav{display:flex;justify-content:space-around;background:#000;border-top:1px solid #222;padding:8px 0 calc(6px + env(safe-area-inset-bottom));font-size:10px;text-align:center;color:#777}
-nav svg{display:block;margin:0 auto 4px;width:30px;height:22px;fill:currentColor}
-nav .on{color:#fff}
-@media(orientation:landscape){body{flex-direction:row}nav{flex-direction:column;border:0;padding:0 8px;padding-right:calc(8px + env(safe-area-inset-right))}}
-#start{position:absolute;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
-button{font:inherit;font-size:18px;padding:14px 34px;border:0;border-radius:30px;background:#fff;color:#000}
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>統合水準器（タップで基準変更）</title>
+    <style>
+        :root {
+            --bg-red: #FF3B30;
+            --bg-green: #4CD964;
+            --bg-black: #000000;
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: var(--bg-black);
+            font-family: -apple-system, sans-serif;
+            transition: background-color 0.2s ease;
+        }
+
+        /* 常に表示される海面（水平面） */
+        #sea-level {
+            position: absolute;
+            top: 50%; left: -100vw;
+            width: 300vw; height: 300vh; /* 回転時に端が見えないよう大きめに設定 */
+            border-top: 2px solid rgba(255, 255, 255, 0.8);
+            transform-origin: top center;
+            transition: background-color 0.2s ease;
+            z-index: 0;
+        }
+
+        /* 未タップ時の半透明状態 */
+        #sea-level.faint {
+            background-color: rgba(255, 255, 255, 0.1);
+        }
+
+        /* タップ時の基準（赤色）状態 */
+        #sea-level.active {
+            background-color: var(--bg-red);
+        }
+
+        /* グリッド背景（海面の上に重ねる） */
+        .grid {
+            position: absolute; top: -50%; left: -50%; width: 200%; height: 200%;
+            background-image: linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px);
+            background-size: 40px 40px; z-index: 1; pointer-events: none;
+        }
+
+        /* メインコンテナ */
+        #app {
+            position: relative; width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: center; z-index: 2;
+        }
+
+        /* 【元のモード】バブル要素 */
+        #face-ui { display: flex; justify-content: center; align-items: center; }
+        .target-circle {
+            position: absolute; width: 220px; height: 220px;
+            border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 50%;
+        }
+        .bubble {
+            position: absolute; width: 200px; height: 200px;
+            background: rgba(255, 255, 255, 0.2); border-radius: 50%;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+        /* 【側面モード】サイドマーク（地平線はsea-levelで代用するため線は非表示） */
+        #side-ui { display: none; width: 100%; height: 100%; align-items: center; justify-content: center; }
+        .side-mark {
+            position: absolute; width: 30px; height: 2px; background: white;
+        }
+        .left-mark { left: 5%; }
+        .right-mark { right: 5%; }
+
+        /* 数値表示 */
+        #angle-text {
+            color: white; font-size: 3.5rem; font-weight: 300; z-index: 10;
+            transition: transform 0.1s;
+        }
+
+        #start-btn {
+            position: absolute; z-index: 100; padding: 20px 40px;
+            background: white; border: none; border-radius: 30px; font-size: 1.2rem;
+            color: black; cursor: pointer;
+        }
+    </style>
 </head>
-<body>
-<main>
-  <canvas id="c"></canvas>
-  <div id="start">
-    <button id="go">計測を開始</button>
-    <div id="msg">画面の向きはロックして使ってください</div>
-  </div>
-</main>
-<nav>
-  <div><svg viewBox="0 0 30 22"><path d="M1 6h28v10H1zM5 6v6h1V6zm5 0v4h1V6zm5 0v6h1V6zm5 0v4h1V6zm5 0v6h1V6z" fill-rule="evenodd"/></svg>計測</div>
-  <div class="on"><svg viewBox="0 0 30 22"><path d="M1 5h9v12H1zM11 5h1a3 3 0 0 0 6 0h1v12h-8zM20 5h9v12h-9z"/></svg>水準器</div>
-</nav>
-<script>
-'use strict';
-const GREEN='#65c466', RED='#ea4d3d'; // 基準との差=赤、0°=緑
-const cv=document.getElementById('c'), g=cv.getContext('2d');
-const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const D=180/Math.PI;
-let W=0,H=0,u=null,raw=null,last=0,flat=false,ref=null,shown=0,history=[],m=0,zeroT=0,textRot=0;
+<body onclick="handleTap()">
 
-function resize(){const r=devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*r;cv.height=H*r;g.setTransform(r,0,0,r,0,0)}
-addEventListener('resize',resize);resize();
-addEventListener('orientationchange',()=>{ref=null;setTimeout(resize,300)});
+    <div id="sea-level" class="faint"></div>
+    <div class="grid" id="grid"></div>
 
-// 重力の向きから「画面内の上方向」を直接求める（縦持ちでも値が暴れない）
-function onMotion(e){
-  const a=e.accelerationIncludingGravity;
-  if(!a||a.x===null)return;
-  let x=a.x,y=a.y,z=a.z;
-  if(isIOS){x=-x;y=-y;z=-z}
-  const o=((screen.orientation?screen.orientation.angle:window.orientation||0)+360)%360;
-  if(o===90)[x,y]=[-y,x];else if(o===270)[x,y]=[y,-x];else if(o===180)[x,y]=[-x,-y];
-  const n=Math.hypot(x,y,z);
-  if(n>1)raw=[x/n,y/n,z/n];
-}
+    <div id="app">
+        <button id="start-btn" onclick="requestSensor(event)">計測開始</button>
 
-// 静止中は強く、動かしたときは弱く平滑化する
-function filter(t){
-  const dt=Math.min((t-last)/1000,.05);last=t;
-  if(!raw)return;
-  if(!u)u=raw.slice();
-  const diff=Math.hypot(raw[0]-u[0],raw[1]-u[1],raw[2]-u[2])*D;
-  const tau=Math.max(.06,.34/(1+(diff/1.6)**2));
-  const k=1-Math.exp(-dt/tau);
-  u=u.map((v,i)=>v+(raw[i]-v)*k);
-  const n=Math.hypot(...u);u=u.map(v=>v/n);
-  history.push([t,u.slice()]);
-  while(history[0][0]<t-500)history.shift();
-}
+        <div id="face-ui">
+            <div class="target-circle"></div>
+            <div id="bubble-el" class="bubble"></div>
+        </div>
 
-const wrap=a=>((a+540)%360)-180;
-const roll=v=>Math.atan2(v[0],v[1])*D;
-const tilt=v=>[Math.asin(Math.max(-1,Math.min(1,v[0])))*D,Math.asin(Math.max(-1,Math.min(1,v[1])))*D];
-// 表示の整数は0.65°以上離れるまで変えない（ちらつき防止）
-const steady=v=>{if(Math.abs(wrap(v-shown))>.65)shown=Math.round(v);return shown};
+        <div id="side-ui">
+            <div class="side-mark left-mark"></div>
+            <div class="side-mark right-mark"></div>
+        </div>
 
-function label(text,rot,color){
-  g.save();g.translate(W/2,H/2);g.rotate(rot/D);
-  g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';
-  g.font=`200 ${Math.min(W,H)*.19}px -apple-system,"Helvetica Neue",sans-serif`;
-  const w=g.measureText(text).width;
-  g.fillText(text,0,0);g.textAlign='left';g.fillText('°',w/2,0);
-  g.restore();
-}
-// 傾き phi の水平線より上側。d は前後の傾きによる線のずれ
-function half(phi,d){
-  const R=Math.hypot(W,H)*2,c=Math.cos(phi/D),s=Math.sin(phi/D),p=new Path2D();
-  const P=(x,y)=>[W/2+x*c-y*s,H/2+x*s+y*c];
-  p.moveTo(...P(-R,-d));p.lineTo(...P(R,-d));p.lineTo(...P(R,-R));p.lineTo(...P(-R,-R));p.closePath();
-  return p;
-}
-const lift=v=>v[2]*Math.max(W,H)*1.2;
-const fill=c=>{g.fillStyle=c;g.fillRect(0,0,W,H)};
-const clipped=(paths,fn)=>{g.save();paths.forEach(p=>g.clip(p));fn();g.restore()};
-// 黒または赤から緑へなめらかに変える
-function mix(a,b){
-  const n=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),x=n(a),y=n(b);
-  return `rgb(${x.map((v,i)=>Math.round(v+(y[i]-v)*m))})`;
-}
-// 0°が少し続いたら緑へ
-function level(zero,t,dt){
-  if(!zero)zeroT=t;
-  const on=zero&&t-zeroT>150;
-  m=Math.max(0,Math.min(1,m+(on?dt:-dt)/250));
-}
+        <div id="angle-text">0°</div>
+    </div>
 
-function drawUpright(t,dt){
-  const phi=roll(u);
-  let val,snap;
-  const own=ref&&!ref.flat;
-  if(own){val=steady(wrap(ref.roll-phi));snap=ref.roll-val}
-  else{const near=Math.round(phi/90)*90;val=steady(near-phi);snap=near-val}
-  level(val===0,t,dt);
-  const line=val===0?snap:phi, B=half(line,lift(u));
-  let white=mix(ref?RED:'#000000',GREEN);
-  if(own){
-    // 重なる所=白、片方だけ=赤(0°で緑)、どちらでもない所=黒
-    const A=half(ref.roll,ref.lift), diff=mix(RED,GREEN);
-    fill('#000');
-    clipped([A],()=>fill(diff));
-    clipped([B],()=>fill(diff));
-    clipped([A,B],()=>fill('#fff'));
-    label(val,line,'#fff');
-    clipped([A,B],()=>label(val,line,white));
-  }else{
-    fill(white);
-    clipped([B],()=>fill('#fff'));
-    label(val,line,'#fff');
-    clipped([B],()=>label(val,line,white));
-  }
-  // 横持ちのときの左右の短い線
-  const along=H>W?Math.abs(Math.sin(line/D)):Math.abs(Math.cos(line/D));
-  if(along>.75){
-    const S=Math.min(W,H);
-    g.save();g.translate(W/2,H/2);g.rotate(line/D);
-    const bars=c=>{g.fillStyle=c;g.fillRect(-S*.5,-1.5,S*.11,3);g.fillRect(S*.39,-1.5,S*.11,3)};
-    g.restore();
-    const draw=c=>{g.save();g.translate(W/2,H/2);g.rotate(line/D);bars(c);g.restore()};
-    draw('#fff');
-    clipped(own?[half(ref.roll,ref.lift),B]:[B],()=>draw(white));
-  }
-}
+    <script>
+        let offsetPitch = 0, offsetRoll = 0, isOffset = false;
+        let curPitch = 0, curRoll = 0;
 
-function drawFlat(t,dt){
-  const a=tilt(u), dx=a[0]-(ref?ref.tilt[0]:0), dy=a[1]-(ref?ref.tilt[1]:0);
-  const mag=Math.hypot(dx,dy), val=Math.abs(steady(mag));
-  level(val===0,t,dt);
-  const S=Math.min(W,H), r=S*.265, k=val===0?0:S*.0188;
-  const ox=dx*k, oy=-dy*k, cx=W/2, cy=H/2;
-  const bg=mix(ref?RED:'#000000',GREEN);
-  fill(bg);
-  const p=new Path2D();
-  p.arc(cx+ox,cy+oy,r,0,7);p.moveTo(cx-ox+r,cy-oy);p.arc(cx-ox,cy-oy,r,0,7);
-  g.fillStyle='#fff';g.fill(p,'evenodd');
-  g.strokeStyle='#fff';g.lineWidth=2;
-  g.beginPath();g.arc(cx+ox,cy+oy,r,0,7);g.stroke();
-  // 数字は円のずれる向きに合わせて回す
-  if(mag>1){textRot=Math.atan2(ox,-oy)*D;if(textRot>90)textRot-=180;if(textRot<=-90)textRot+=180}
-  label(val?-val:0,textRot,'#fff');
-  g.save();g.clip(p,'evenodd');label(val?-val:0,textRot,bg);g.restore();
-}
+        function requestSensor(e) {
+            e.stopPropagation(); // タップイベントの誤爆を防ぐ
+            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission().then(reg => {
+                    if (reg === 'granted') init();
+                });
+            } else { init(); }
+            document.getElementById('start-btn').style.display = 'none';
+        }
 
-function frame(t){
-  const dt=Math.min(t-last,50);
-  filter(t);
-  if(u){
-    // 平置きから約65°起こすまでは2つの円
-    const z=Math.abs(u[2]),was=flat;flat=flat?z>.42:z>.55;if(was!==flat){shown=0;m=0}
-    flat?drawFlat(t,dt):drawUpright(t,dt);
-  }
-  requestAnimationFrame(frame);
-}
+        function init() {
+            window.addEventListener('deviceorientation', e => {
+                curPitch = e.beta || 0; // 前後
+                curRoll = e.gamma || 0; // 左右
+                update();
+            });
+        }
 
-// タップ：基準を固定／解除。指で触れる揺れを避けるため、少し前の姿勢を使う
-cv.addEventListener('pointerdown',()=>{
-  if(!u)return;
-  if(ref){ref=null;shown=0;return}
-  const t=performance.now()-120;
-  const v=(history.filter(h=>h[0]<=t).pop()||[0,u])[1];
-  ref={roll:roll(v),tilt:tilt(v),lift:lift(v),flat};shown=0;
-});
+        function handleTap() {
+            // 計測開始ボタンが表示されている時は反応させない
+            if (document.getElementById('start-btn').style.display !== 'none') return;
 
-document.getElementById('go').onclick=async()=>{
-  const msg=document.getElementById('msg');
-  try{
-    if(window.DeviceMotionEvent&&DeviceMotionEvent.requestPermission&&await DeviceMotionEvent.requestPermission()!=='granted'){
-      msg.textContent='センサーが許可されていません。ページを開き直して「許可」を選んでください';return;
-    }
-  }catch(e){msg.textContent='センサーを使えません。https のページをSafariで開いてください';return}
-  addEventListener('devicemotion',onMotion);
-  navigator.wakeLock?.request('screen').catch(()=>{});
-  setTimeout(()=>{
-    if(raw)document.getElementById('start').style.display='none';
-    else msg.textContent='センサーの値が届きません。スマートフォンで開いてください';
-  },600);
-};
-requestAnimationFrame(frame);
-</script>
+            if (isOffset) {
+                // 元のモードに戻す
+                offsetPitch = 0; offsetRoll = 0; isOffset = false;
+            } else {
+                // タップした位置を基準（0°）に設定する
+                offsetPitch = curPitch; offsetRoll = curRoll; isOffset = true;
+            }
+            update(); // タップ直後に画面を更新
+        }
+
+        function update() {
+            // 基準値との差分（相対角度）
+            const relPitch = isOffset ? curPitch - offsetPitch : curPitch;
+            const relRoll = isOffset ? curRoll - offsetRoll : curRoll;
+            
+            const faceUI = document.getElementById('face-ui');
+            const sideUI = document.getElementById('side-ui');
+            const angleText = document.getElementById('angle-text');
+            const bubble = document.getElementById('bubble-el');
+            const seaLevel = document.getElementById('sea-level');
+
+            // 海面（境界線）の動的移動
+            // タップして基準を作った場合、その瞬間に画面上で水平になるよう計算
+            const moveY = relPitch * 4;
+            seaLevel.style.transform = `translateY(${moveY}px) rotate(${-relRoll}deg)`;
+
+            if (isOffset) {
+                // --- タップ時：基準設定モード（赤・黒） ---
+                const displayAngle = Math.round(relRoll); // 側面を意識して左右の傾きを優先表示
+                angleText.innerText = `${displayAngle}°`;
+
+                faceUI.style.display = 'none';
+                sideUI.style.display = 'flex';
+                seaLevel.className = 'active'; // 赤色へ
+                
+                angleText.style.transform = `rotate(${-relRoll}deg)`;
+
+                // 基準位置にぴったり合った場合は緑色
+                if (Math.abs(displayAngle) === 0) {
+                    document.body.style.backgroundColor = 'var(--bg-green)';
+                    seaLevel.style.backgroundColor = 'var(--bg-green)';
+                } else {
+                    document.body.style.backgroundColor = 'var(--bg-black)';
+                    seaLevel.style.backgroundColor = 'var(--bg-red)';
+                }
+            } else {
+                // --- 未タップ時：元のモード（半透明海面 ＋ 平面バブル） ---
+                const displayAngle = Math.round(Math.sqrt(curPitch**2 + curRoll**2));
+                angleText.innerText = `${displayAngle}°`;
+
+                faceUI.style.display = 'flex';
+                sideUI.style.display = 'none';
+                seaLevel.className = 'faint'; // 半透明へ
+
+                // バブルの移動と変形
+                const moveX = curRoll * 4;
+                const bMoveY = curPitch * 4;
+                const stretch = 1 + (displayAngle / 60);
+                bubble.style.transform = `translate(${moveX}px, ${bMoveY}px) scale(${1/stretch}, ${stretch}) rotate(${-curRoll}deg)`;
+                angleText.style.transform = `translate(${moveX}px, ${bMoveY}px) rotate(${curRoll}deg)`;
+
+                // 完全に水平になった場合は緑色
+                if (displayAngle === 0) {
+                    document.body.style.backgroundColor = 'var(--bg-green)';
+                    bubble.style.backgroundColor = 'rgba(255,255,255,0.4)';
+                } else {
+                    document.body.style.backgroundColor = 'var(--bg-black)';
+                    bubble.style.backgroundColor = 'rgba(255,255,255,0.1)';
+                }
+            }
+            
+            // 背景グリッドの動的移動
+            document.getElementById('grid').style.transform = `translate(${relRoll*2}px, ${relPitch*2}px)`;
+        }
+    </script>
 </body>
 </html>
